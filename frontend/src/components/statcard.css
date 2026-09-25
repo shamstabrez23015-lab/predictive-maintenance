@@ -1,0 +1,25 @@
+.stat-card {
+  background: white;
+  padding: 20px;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+  flex: 1;
+}
+
+.stat-card p {
+  margin: 0;
+  color: #6b7280;
+  font-size: 14px;
+}
+
+.stat-card h2 {
+  margin: 10px 0;
+  font-size: 32px;
+  color: #111827;
+}
+
+.stat-card span {
+  color: #6b7280;
+  font-size: 13px;
+}

@@ -1,0 +1,37 @@
+.alert-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: white;
+  padding: 18px 20px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+
+.alert-card h3 {
+  margin: 0 0 6px;
+}
+
+.alert-card p {
+  margin: 0;
+  color: #6b7280;
+}
+
+.alert-card strong {
+  display: block;
+  margin-bottom: 5px;
+}
+
+.alert-card span {
+  color: #9ca3af;
+  font-size: 13px;
+}
+
+.alerts-section {
+  margin-top: 30px;
+}
+
+.alerts-section h2 {
+  margin-bottom: 15px;
+}

@@ -1,0 +1,41 @@
+.recommendation-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: white;
+  padding: 20px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+
+.recommendation-card h3 {
+  margin: 0 0 8px;
+}
+
+.recommendation-card p {
+  margin: 0;
+  color: #4b5563;
+}
+
+.recommendation-info {
+  text-align: right;
+}
+
+.recommendation-info strong {
+  display: block;
+  margin-bottom: 5px;
+}
+
+.recommendation-info span {
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.recommendations-section {
+  margin-top: 30px;
+}
+
+.recommendations-section h2 {
+  margin-bottom: 15px;
+}
