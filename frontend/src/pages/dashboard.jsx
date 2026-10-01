@@ -7,57 +7,33 @@ import SensorChart from "../components/SensorChart";
 import StatCard from "../components/StatCard";
 import MachineRow from "../components/MachineRow";
 
-const temperatureData = [
-  { time: "10:00", temperature: 68 },
-  { time: "10:10", temperature: 70 },
-  { time: "10:20", temperature: 72 },
-  { time: "10:30", temperature: 71 },
-  { time: "10:40", temperature: 76 },
-  { time: "10:50", temperature: 81 },
-  { time: "11:00", temperature: 84 },
-];
-
-const pressureData = [
-  { time: "10:00", pressure: 42 },
-  { time: "10:10", pressure: 44 },
-  { time: "10:20", pressure: 43 },
-  { time: "10:30", pressure: 45 },
-  { time: "10:40", pressure: 47 },
-  { time: "10:50", pressure: 49 },
-  { time: "11:00", pressure: 51 },
-];
-
-const vibrationData = [
-  { time: "10:00", vibration: 2.1 },
-  { time: "10:10", vibration: 2.4 },
-  { time: "10:20", vibration: 2.3 },
-  { time: "10:30", vibration: 2.8 },
-  { time: "10:40", vibration: 3.2 },
-  { time: "10:50", vibration: 4.1 },
-  { time: "11:00", vibration: 4.8 },
-];
-
 function Dashboard() {
   const [machines, setMachines] = useState([]);
+  const [sensorReadings, setSensorReadings] = useState([]);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch("http://127.0.0.1:8000/api/machines/")
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error("Failed to fetch machines");
+    Promise.all([
+      fetch("http://127.0.0.1:8000/api/machines/"),
+      fetch("http://127.0.0.1:8000/api/sensor-readings/"),
+    ])
+      .then(async ([machineResponse, sensorResponse]) => {
+        if (!machineResponse.ok || !sensorResponse.ok) {
+          throw new Error("Failed to fetch backend data");
         }
 
-        return response.json();
-      })
-      .then((data) => {
-        setMachines(data);
+        const machineData = await machineResponse.json();
+        const sensorData = await sensorResponse.json();
+
+        setMachines(machineData);
+        setSensorReadings(sensorData);
         setLoading(false);
       })
       .catch((error) => {
-        console.error("Error fetching machines:", error);
-        setError("Could not load machine data");
+        console.error("Error fetching data:", error);
+        setError("Could not load dashboard data");
         setLoading(false);
       });
   }, []);
@@ -65,7 +41,7 @@ function Dashboard() {
   const totalMachines = machines.length;
 
   const healthyMachines = machines.filter(
-    (machine) => machine.status === "Running"
+    (machine) => machine.status === "Healthy"
   ).length;
 
   const warningMachines = machines.filter(
@@ -73,7 +49,7 @@ function Dashboard() {
   ).length;
 
   const criticalMachines = machines.filter(
-    (machine) => machine.status === "Stopped"
+    (machine) => machine.status === "Critical"
   ).length;
 
   const getRisk = (failureProbability) => {
@@ -95,12 +71,36 @@ function Dashboard() {
         )[0]
       : null;
 
+  const temperatureData = sensorReadings.map((reading) => ({
+    time: new Date(reading.timestamp).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    temperature: reading.temperature,
+  }));
+
+  const pressureData = sensorReadings.map((reading) => ({
+    time: new Date(reading.timestamp).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    pressure: reading.pressure,
+  }));
+
+  const vibrationData = sensorReadings.map((reading) => ({
+    time: new Date(reading.timestamp).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    vibration: reading.vibration,
+  }));
+
   return (
     <div>
       <h1>Predictive Maintenance System</h1>
       <p>Industrial Machine Monitoring Dashboard</p>
 
-      {loading && <p>Loading machine data...</p>}
+      {loading && <p>Loading dashboard data...</p>}
 
       {error && <p>{error}</p>}
 
@@ -157,7 +157,7 @@ function Dashboard() {
         </div>
       </section>
 
-      {/* Sensor Charts */}
+      {/* Real Sensor Charts */}
       <div className="sensor-grid">
         <SensorChart
           title="Temperature Monitoring"
