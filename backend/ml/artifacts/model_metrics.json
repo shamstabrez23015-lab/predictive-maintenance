@@ -1,0 +1,106 @@
+{
+  "model_name": "random_forest",
+  "model_version": "1.0.0",
+  "dataset_type": "synthetic",
+  "dataset_note": "Trained on a synthetic industrial predictive maintenance dataset. Validation/test metrics do NOT represent real-world factory accuracy.",
+  "dataset_path": "synthetic_industrial_failures.csv",
+  "selection_metric": "validation f2_score (beta=2, prioritizing failure-class recall)",
+  "trained_at": "2026-12-23T10:48:16.638345+00:00",
+  "feature_columns": [
+    "temperature",
+    "pressure",
+    "vibration",
+    "rpm",
+    "operating_hours",
+    "torque"
+  ],
+  "feature_medians": {
+    "temperature": 65.85,
+    "pressure": 41.26,
+    "vibration": 2.27,
+    "rpm": 1571.1,
+    "operating_hours": 4333.9,
+    "torque": 45.15
+  },
+  "samples": {
+    "total": 6000,
+    "train": 4199,
+    "validation": 901,
+    "test": 900,
+    "positive_rate": 0.1677
+  },
+  "validation_metrics": {
+    "logistic_regression": {
+      "accuracy": 0.7536,
+      "precision": 0.378,
+      "recall": 0.7285,
+      "f1_score": 0.4977,
+      "f2_score": 0.6145,
+      "roc_auc": 0.8243,
+      "confusion_matrix": [
+        [
+          569,
+          181
+        ],
+        [
+          41,
+          110
+        ]
+      ]
+    },
+    "random_forest": {
+      "accuracy": 0.8158,
+      "precision": 0.467,
+      "recall": 0.702,
+      "f1_score": 0.5608,
+      "f2_score": 0.6378,
+      "roc_auc": 0.8332,
+      "confusion_matrix": [
+        [
+          629,
+          121
+        ],
+        [
+          45,
+          106
+        ]
+      ]
+    },
+    "gradient_boosting": {
+      "accuracy": 0.8646,
+      "precision": 0.6495,
+      "recall": 0.4172,
+      "f1_score": 0.5081,
+      "f2_score": 0.4494,
+      "roc_auc": 0.8423,
+      "confusion_matrix": [
+        [
+          716,
+          34
+        ],
+        [
+          88,
+          63
+        ]
+      ]
+    }
+  },
+  "test_metrics": {
+    "accuracy": 0.8511,
+    "precision": 0.5431,
+    "recall": 0.7086,
+    "f1_score": 0.6149,
+    "f2_score": 0.6679,
+    "roc_auc": 0.8559,
+    "confusion_matrix": [
+      [
+        659,
+        90
+      ],
+      [
+        44,
+        107
+      ]
+    ]
+  }
+}

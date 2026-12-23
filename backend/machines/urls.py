@@ -1,9 +1,11 @@
+from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from .views import (
     AlertViewSet,
     MachineViewSet,
     MaintenanceHistoryViewSet,
+    PredictView,
     SensorReadingViewSet,
 )
 
@@ -18,4 +20,7 @@ router.register(
     basename="maintenancehistory",
 )
 
-urlpatterns = router.urls
+urlpatterns = [
+    path("predict/", PredictView.as_view(), name="predict"),
+    *router.urls,
+]

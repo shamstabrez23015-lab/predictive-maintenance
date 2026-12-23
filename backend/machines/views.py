@@ -2,6 +2,14 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from ml.predictor import (
+    InvalidPredictionInputError,
+    ModelNotReadyError,
+    get_model_info,
+    predict_failure,
+)
 
 from .models import Alert, Machine, MaintenanceHistory, SensorReading
 from .pagination import OptionalPageNumberPagination
@@ -11,6 +19,7 @@ from .serializers import (
     MaintenanceHistorySerializer,
     SensorReadingSerializer,
 )
+from .telemetry import get_sensor_thresholds
 
 
 def _parse_int_param(request, name):
@@ -236,3 +245,106 @@ class MaintenanceHistoryViewSet(viewsets.ModelViewSet):
             self.ALLOWED_ORDERING,
             ("-date", "-id"),
         )
+
+
+class PredictView(APIView):
+    """
+    ML failure prediction endpoint.
+
+    GET  /api/predict/  -> Return active model metadata and evaluation metrics.
+    POST /api/predict/  -> Predict failure probability, risk tier, and
+                           maintenance recommendations. Optionally updates the
+                           specified Machine's `failure_probability` and `status`.
+    """
+
+    def get(self, request):
+        try:
+            info = get_model_info()
+        except ModelNotReadyError as exc:
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return Response(info, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        data = request.data
+        if not isinstance(data, dict):
+            return Response(
+                {"detail": "Request body must be a JSON object."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        raw_machine_id = data.get("machine_id", data.get("machine"))
+        machine = None
+        if raw_machine_id is not None and raw_machine_id != "":
+            if isinstance(raw_machine_id, bool):
+                return Response(
+                    {"machine_id": "'machine_id' must be a valid integer."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            try:
+                machine_id = int(raw_machine_id)
+            except (TypeError, ValueError):
+                return Response(
+                    {"machine_id": f"'{raw_machine_id}' is not a valid integer."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            machine = Machine.objects.filter(pk=machine_id).first()
+            if machine is None:
+                return Response(
+                    {"detail": f"Machine with id={machine_id} was not found."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+        update_machine_raw = data.get("update_machine", True)
+        if not isinstance(update_machine_raw, bool):
+            return Response(
+                {"update_machine": "'update_machine' must be a boolean."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        feature_payload = {}
+        if machine is not None:
+            feature_payload["temperature"] = machine.temperature
+            feature_payload["pressure"] = machine.pressure
+            feature_payload["vibration"] = machine.vibration
+
+        for key in (
+            "temperature",
+            "pressure",
+            "vibration",
+            "rpm",
+            "operating_hours",
+            "torque",
+        ):
+            if key in data:
+                feature_payload[key] = data[key]
+
+        try:
+            result = predict_failure(
+                feature_payload,
+                recommendation_thresholds=get_sensor_thresholds(),
+            )
+        except ModelNotReadyError as exc:
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except InvalidPredictionInputError as exc:
+            return Response(exc.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        updated_machine = False
+        if machine is not None and update_machine_raw:
+            machine.failure_probability = result["failure_probability"]
+            machine.status = result["predicted_status"]
+            machine.save(update_fields=["failure_probability", "status"])
+            updated_machine = True
+
+        response_payload = {
+            "machine_id": machine.id if machine is not None else None,
+            "machine_name": machine.name if machine is not None else None,
+            "updated_machine": updated_machine,
+            **result,
+        }
+        return Response(response_payload, status=status.HTTP_200_OK)

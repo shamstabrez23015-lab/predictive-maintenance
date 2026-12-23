@@ -1,6 +1,8 @@
 from django.conf import settings
 from django.db import transaction
 
+from ml.predictor import ModelNotReadyError, predict_failure
+
 from .models import Alert, Machine
 
 DEFAULT_SENSOR_THRESHOLDS = {
@@ -110,9 +112,23 @@ def process_sensor_reading(reading):
         machine.pressure = reading.pressure
         machine.vibration = reading.vibration
         machine.status = overall_status
-        machine.save(
-            update_fields=["temperature", "pressure", "vibration", "status"]
-        )
+        update_fields = ["temperature", "pressure", "vibration", "status"]
+
+        try:
+            prediction = predict_failure(
+                {
+                    "temperature": reading.temperature,
+                    "pressure": reading.pressure,
+                    "vibration": reading.vibration,
+                },
+                recommendation_thresholds=get_sensor_thresholds(),
+            )
+            machine.failure_probability = prediction["failure_probability"]
+            update_fields.append("failure_probability")
+        except ModelNotReadyError:
+            pass
+
+        machine.save(update_fields=update_fields)
 
         for breach in breaches:
             duplicate_exists = Alert.objects.filter(

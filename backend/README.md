@@ -111,6 +111,15 @@ Example `POST /api/sensor-readings/`:
 
 Invalid query parameters (non-integer `machine`, unsupported `severity`/`status`, or unknown `ordering` field) return HTTP `400 Bad Request` with descriptive JSON error details.
 
+## ML Failure Prediction (`/api/predict/`)
+
+Day 2 adds a modular scikit-learn failure prediction pipeline under [ml/README.md](ml/README.md):
+
+- **`GET /api/predict/`** — Returns active model metadata, feature list, `dataset_type` (`"synthetic"`), and validation/test metrics.
+- **`POST /api/predict/`** — Predicts failure probability (`0`–`1`), risk level, recommended status, and tagged maintenance recommendations. Updates `Machine.failure_probability` and `Machine.status` when `machine_id` is supplied (unless `"update_machine": false`).
+- **Training:** `python backend/ml/train.py` (saves `ml/artifacts/failure_model.joblib` and `ml/artifacts/model_metrics.json`).
+- **Dependencies:** Pinned in `backend/requirements.txt`.
+
 ## Demo Data Seeding
 
 ```bash

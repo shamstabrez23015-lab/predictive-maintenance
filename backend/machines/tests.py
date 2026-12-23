@@ -1,12 +1,26 @@
 from datetime import date, timedelta
 from io import StringIO
 
+from pathlib import Path
+from unittest.mock import patch
+
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
+
+from ml.config import MODEL_ARTIFACT_PATH
+from ml.dataset import FORBIDDEN_LEAKAGE_COLUMNS, load_dataset
+from ml.predictor import (
+    InvalidPredictionInputError,
+    ModelNotReadyError,
+    clear_model_cache,
+    load_model_bundle,
+    predict_failure,
+)
+from ml.recommendations import generate_recommendations
 
 from .models import Alert, Machine, MaintenanceHistory, SensorReading
 from .serializers import (
@@ -623,3 +637,226 @@ class SeedDemoDataCommandTests(TestCase):
         self.assertEqual(Alert.objects.count(), alert_count)
         self.assertEqual(MaintenanceHistory.objects.count(), maint_count)
         self.assertIn("0 machine(s)", out2.getvalue())
+
+
+class MLPipelineTests(TestCase):
+    def test_dataset_has_no_leakage_columns(self):
+        X, y = load_dataset()
+        self.assertGreater(len(X), 0)
+        self.assertEqual(len(X), len(y))
+        self.assertFalse(FORBIDDEN_LEAKAGE_COLUMNS.intersection(X.columns))
+        self.assertEqual(set(y.unique()), {0, 1})
+
+    def test_model_artifact_exists_and_reloads_after_cache_clear(self):
+        self.assertTrue(Path(MODEL_ARTIFACT_PATH).exists())
+        clear_model_cache()
+        bundle = load_model_bundle(force_reload=True)
+        self.assertIn("pipeline", bundle)
+        self.assertIn("metadata", bundle)
+        self.assertEqual(bundle["metadata"]["dataset_type"], "synthetic")
+
+        # Simulate server restart by clearing in-memory cache and re-predicting.
+        clear_model_cache()
+        res = predict_failure(
+            {
+                "temperature": 62.0,
+                "pressure": 38.0,
+                "vibration": 1.4,
+                "rpm": 1480,
+                "operating_hours": 1200,
+                "torque": 38,
+            }
+        )
+        self.assertGreaterEqual(res["failure_probability"], 0.0)
+        self.assertLessEqual(res["failure_probability"], 1.0)
+        self.assertEqual(res["defaulted_features"], [])
+
+    def test_predict_failure_fills_optional_defaults_and_validates_inputs(self):
+        res = predict_failure(
+            {"temperature": 88.0, "pressure": 56.0, "vibration": 6.8}
+        )
+        self.assertGreaterEqual(res["failure_probability"], 0.0)
+        self.assertLessEqual(res["failure_probability"], 1.0)
+        self.assertEqual(
+            set(res["defaulted_features"]),
+            {"rpm", "operating_hours", "torque"},
+        )
+        self.assertTrue(len(res["recommendations"]) >= 1)
+
+        # Higher risk machine should produce higher probability than healthy machine.
+        healthy = predict_failure(
+            {
+                "temperature": 55.0,
+                "pressure": 33.0,
+                "vibration": 1.1,
+                "rpm": 1350,
+                "operating_hours": 500,
+                "torque": 32,
+            }
+        )
+        self.assertGreater(res["failure_probability"], healthy["failure_probability"])
+
+        # Missing required sensor or invalid values raise InvalidPredictionInputError.
+        with self.assertRaises(InvalidPredictionInputError):
+            predict_failure({"temperature": 70.0})
+
+        with self.assertRaises(InvalidPredictionInputError):
+            predict_failure(
+                {"temperature": -300.0, "pressure": -1.0, "vibration": float("nan")}
+            )
+
+        with self.assertRaises(InvalidPredictionInputError):
+            predict_failure(
+                {"temperature": True, "pressure": "abc", "vibration": 2.0}
+            )
+
+    def test_recommendations_reflect_sensors_and_ml_risk(self):
+        recs = generate_recommendations(
+            features={
+                "temperature": 87.0,
+                "pressure": 63.0,
+                "vibration": 6.9,
+                "operating_hours": 7000.0,
+            },
+            failure_probability=0.82,
+        )
+        metrics = {rec["metric"] for rec in recs}
+        self.assertTrue(
+            {"temperature", "pressure", "vibration", "failure_probability"}.issubset(
+                metrics
+            )
+        )
+        sources = {rec["source"] for rec in recs}
+        self.assertIn("sensor_threshold", sources)
+        self.assertIn("ml_risk_score", sources)
+
+        healthy_recs = generate_recommendations(
+            features={"temperature": 58.0, "pressure": 35.0, "vibration": 1.2},
+            failure_probability=0.08,
+        )
+        self.assertEqual(len(healthy_recs), 1)
+        self.assertEqual(healthy_recs[0]["priority"], "Low")
+
+
+class PredictionAPITests(APITestCase):
+    def setUp(self):
+        self.url = reverse("predict")
+        self.critical_machine = Machine.objects.create(
+            name="Critical Press",
+            machine_type="Hydraulic Press",
+            location="Plant A",
+            temperature=89.0,
+            pressure=59.0,
+            vibration=7.2,
+            status="Healthy",
+            failure_probability=0.0,
+        )
+        self.healthy_machine = Machine.objects.create(
+            name="Healthy Pump",
+            machine_type="Pump",
+            location="Plant B",
+            temperature=57.0,
+            pressure=34.0,
+            vibration=1.2,
+            status="Warning",
+            failure_probability=0.9,
+        )
+
+    def test_get_model_info(self):
+        resp = self.client.get(self.url)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertIn("model_name", resp.data)
+        self.assertIn("validation_metrics", resp.data)
+        self.assertIn("test_metrics", resp.data)
+        self.assertEqual(resp.data["dataset_type"], "synthetic")
+
+    def test_stateless_prediction_endpoint(self):
+        resp = self.client.post(
+            self.url,
+            {
+                "temperature": 86.0,
+                "pressure": 58.0,
+                "vibration": 6.5,
+                "rpm": 2150,
+                "operating_hours": 5200,
+                "torque": 68,
+            },
+            format="json",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertIsNone(resp.data["machine_id"])
+        self.assertFalse(resp.data["updated_machine"])
+        self.assertGreaterEqual(resp.data["failure_probability"], 0.0)
+        self.assertLessEqual(resp.data["failure_probability"], 1.0)
+        self.assertIn(resp.data["risk_level"], {"Low", "Medium", "High"})
+        self.assertEqual(resp.data["dataset_type"], "synthetic")
+        self.assertGreater(len(resp.data["recommendations"]), 0)
+
+    def test_machine_prediction_updates_db_fields(self):
+        resp = self.client.post(
+            self.url,
+            {"machine_id": self.critical_machine.id},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(resp.data["updated_machine"])
+        self.critical_machine.refresh_from_db()
+        self.assertEqual(
+            self.critical_machine.failure_probability,
+            resp.data["failure_probability"],
+        )
+        self.assertEqual(
+            self.critical_machine.status,
+            resp.data["predicted_status"],
+        )
+        self.assertGreater(self.critical_machine.failure_probability, 0.5)
+
+        # Healthy machine scored with update_machine=False leaves DB untouched
+        prev_prob = self.healthy_machine.failure_probability
+        prev_status = self.healthy_machine.status
+        dry_run = self.client.post(
+            self.url,
+            {"machine_id": self.healthy_machine.id, "update_machine": False},
+            format="json",
+        )
+        self.assertEqual(dry_run.status_code, status.HTTP_200_OK)
+        self.assertFalse(dry_run.data["updated_machine"])
+        self.healthy_machine.refresh_from_db()
+        self.assertEqual(self.healthy_machine.failure_probability, prev_prob)
+        self.assertEqual(self.healthy_machine.status, prev_status)
+
+    def test_prediction_error_responses(self):
+        # Missing required sensor values
+        missing = self.client.post(self.url, {"temperature": 70}, format="json")
+        self.assertEqual(missing.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Non-integer machine_id
+        bad_id = self.client.post(self.url, {"machine_id": "abc"}, format="json")
+        self.assertEqual(bad_id.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Non-boolean update_machine
+        bad_flag = self.client.post(
+            self.url,
+            {
+                "machine_id": self.healthy_machine.id,
+                "update_machine": "yes",
+            },
+            format="json",
+        )
+        self.assertEqual(bad_flag.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Unknown machine_id
+        not_found = self.client.post(self.url, {"machine_id": 999999}, format="json")
+        self.assertEqual(not_found.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Missing model artifact returns 503 Service Unavailable
+        with patch(
+            "machines.views.predict_failure",
+            side_effect=ModelNotReadyError("Model missing"),
+        ):
+            unavail = self.client.post(
+                self.url,
+                {"temperature": 70, "pressure": 40, "vibration": 2.0},
+                format="json",
+            )
+            self.assertEqual(unavail.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
