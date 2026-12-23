@@ -133,3 +133,14 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "http://localhost:5174",
 ]
+
+TEST_RUNNER = "config.test_runner.BackendDiscoverRunner"
+
+# Configurable sensor thresholds for automatic telemetry status evaluation
+# and alert generation. Values represent upper bounds that trigger Warning
+# and Critical states.
+SENSOR_THRESHOLDS = {
+    "temperature": {"warning": 75.0, "critical": 85.0, "unit": "°C"},
+    "pressure": {"warning": 50.0, "critical": 60.0, "unit": "PSI"},
+    "vibration": {"warning": 4.0, "critical": 6.0, "unit": "mm/s"},
+}
