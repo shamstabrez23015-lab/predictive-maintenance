@@ -1,51 +1,89 @@
+import { useState } from "react";
+import { NavLink } from "react-router-dom";
 import {
-  LayoutDashboard,
-  Factory,
-  Wrench,
-  Bell,
+  Activity,
   BarChart3,
+  Bell,
+  Factory,
+  LayoutDashboard,
+  Menu,
   Settings,
+  Wrench,
+  X,
 } from "lucide-react";
 
 import "./Sidebar.css";
 
+const NAV_ITEMS = [
+  { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+  { to: "/machines", label: "Machines", icon: Factory },
+  { to: "/maintenance", label: "Maintenance", icon: Wrench },
+  { to: "/alerts", label: "Alerts", icon: Bell },
+  { to: "/analytics", label: "Analytics", icon: BarChart3 },
+  { to: "/settings", label: "Settings", icon: Settings },
+];
+
 function Sidebar() {
+  const [mobileOpen, setMobileOpen] = useState(false);
+
   return (
-    <aside className="sidebar">
-      <h2>Predict-X</h2>
+    <>
+      <div className="mobile-topbar">
+        <div className="brand-mark">
+          <Activity size={20} />
+          <span>Predict-X</span>
+        </div>
+        <button
+          type="button"
+          className="mobile-menu-btn"
+          onClick={() => setMobileOpen((prev) => !prev)}
+          aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
+          aria-expanded={mobileOpen}
+        >
+          {mobileOpen ? <X size={22} /> : <Menu size={22} />}
+        </button>
+      </div>
 
-      <nav>
-        <p className="sidebar-item">
-          <LayoutDashboard size={20} />
-          Dashboard
-        </p>
+      {mobileOpen && (
+        <div
+          className="sidebar-overlay"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
-        <p className="sidebar-item">
-          <Factory size={20} />
-          Machines
-        </p>
+      <aside className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}>
+        <div className="sidebar-brand">
+          <Activity size={24} className="sidebar-brand-icon" />
+          <div>
+            <h2>Predict-X</h2>
+            <span>Industrial Monitoring</span>
+          </div>
+        </div>
 
-        <p className="sidebar-item">
-          <Wrench size={20} />
-          Maintenance
-        </p>
+        <nav aria-label="Main navigation">
+          {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              onClick={() => setMobileOpen(false)}
+              className={({ isActive }) =>
+                `sidebar-item${isActive ? " sidebar-item-active" : ""}`
+              }
+            >
+              <Icon size={19} />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+        </nav>
 
-        <p className="sidebar-item">
-          <Bell size={20} />
-          Alerts
-        </p>
-
-        <p className="sidebar-item">
-          <BarChart3 size={20} />
-          Analytics
-        </p>
-
-        <p className="sidebar-item">
-          <Settings size={20} />
-          Settings
-        </p>
-      </nav>
-    </aside>
+        <div className="sidebar-footer">
+          <p>Predict-X v1.0</p>
+          <span>Predictive Maintenance</span>
+        </div>
+      </aside>
+    </>
   );
 }
 

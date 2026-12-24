@@ -1,11 +1,36 @@
-function MachineRow({ name, status, temperature, vibration, risk }) {
+import { Link } from "react-router-dom";
+import StatusBadge from "./StatusBadge";
+
+function MachineRow({
+  id,
+  name,
+  status,
+  temperature,
+  temperatureUnit = "C",
+  vibration,
+  risk,
+}) {
   return (
     <div className="machine-row">
-      <span>{name}</span>
-      <span>{status}</span>
-      <span>{temperature}°C</span>
-      <span>{vibration}</span>
-      <span>{risk}</span>
+      <span className="cell-primary">
+        {id ? (
+          <Link to={`/machines/${id}`} className="table-link">
+            {name}
+          </Link>
+        ) : (
+          name
+        )}
+      </span>
+      <span>
+        <StatusBadge label={status} />
+      </span>
+      <span>
+        {temperature}°{temperatureUnit}
+      </span>
+      <span>{vibration} mm/s</span>
+      <span>
+        <StatusBadge label={risk} />
+      </span>
     </div>
   );
 }
