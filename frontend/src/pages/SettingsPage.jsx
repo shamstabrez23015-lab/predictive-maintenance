@@ -101,6 +101,7 @@ function SettingsPage() {
               }}
             >
               <option value={0}>Off (manual refresh)</option>
+              <option value={10}>Every 10 seconds</option>
               <option value={15}>Every 15 seconds</option>
               <option value={30}>Every 30 seconds</option>
               <option value={60}>Every 60 seconds</option>

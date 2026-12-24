@@ -114,13 +114,19 @@ def process_sensor_reading(reading):
         machine.status = overall_status
         update_fields = ["temperature", "pressure", "vibration", "status"]
 
+        prediction_input = {
+            "temperature": reading.temperature,
+            "pressure": reading.pressure,
+            "vibration": reading.vibration,
+        }
+        if reading.rpm is not None:
+            machine.rpm = reading.rpm
+            update_fields.append("rpm")
+            prediction_input["rpm"] = reading.rpm
+
         try:
             prediction = predict_failure(
-                {
-                    "temperature": reading.temperature,
-                    "pressure": reading.pressure,
-                    "vibration": reading.vibration,
-                },
+                prediction_input,
                 recommendation_thresholds=get_sensor_thresholds(),
             )
             machine.failure_probability = prediction["failure_probability"]

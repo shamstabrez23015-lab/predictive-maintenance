@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Clock, Plus, Trash2, X } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { CheckCircle2, Clock, Pencil, Plus, Trash2, X } from "lucide-react";
 import ConfirmDialog from "../components/ConfirmDialog";
 import MaintenanceRow from "../components/MaintenanceRow";
-import { EmptyState, ErrorBanner, LoadingState } from "../components/StateFeedback";
+import {
+  EmptyState,
+  ErrorBanner,
+  TableSkeleton,
+} from "../components/StateFeedback";
 import StatCard from "../components/StatCard";
 import { usePreferences } from "../context/PreferencesContext";
 import { useToast } from "../context/ToastContext";
@@ -19,19 +24,22 @@ function getTodayIso() {
 function MaintenancePage() {
   const { preferences } = usePreferences();
   const { addToast } = useToast();
+  const [searchParams] = useSearchParams();
+  const initialMachineParam = searchParams.get("machine") || "all";
 
   const [records, setRecords] = useState([]);
   const [machines, setMachines] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [machineFilter, setMachineFilter] = useState("all");
+  const [machineFilter, setMachineFilter] = useState(initialMachineParam);
   const [statusFilter, setStatusFilter] = useState("all");
   const [dateOrder, setDateOrder] = useState("-date");
 
   const [formOpen, setFormOpen] = useState(false);
+  const [editingRecord, setEditingRecord] = useState(null);
   const [form, setForm] = useState({
-    machine: "",
+    machine: initialMachineParam !== "all" ? initialMachineParam : "",
     maintenance: "",
     technician: "",
     status: "Pending",
@@ -43,7 +51,6 @@ function MaintenancePage() {
   const [busyId, setBusyId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
-
   const [refreshTick, setRefreshTick] = useState(0);
 
   const loadData = useCallback(() => {
@@ -86,6 +93,37 @@ function MaintenancePage() {
     };
   }, [machineFilter, statusFilter, dateOrder, refreshTick]);
 
+  const openCreateModal = () => {
+    setEditingRecord(null);
+    setForm({
+      machine:
+        machineFilter !== "all"
+          ? machineFilter
+          : machines[0]
+          ? String(machines[0].id)
+          : "",
+      maintenance: "",
+      technician: "",
+      status: "Pending",
+      date: getTodayIso(),
+    });
+    setFormErrors({});
+    setFormOpen(true);
+  };
+
+  const openEditModal = (record) => {
+    setEditingRecord(record);
+    setForm({
+      machine: String(record.machine),
+      maintenance: record.maintenance,
+      technician: record.technician,
+      status: record.status,
+      date: record.date,
+    });
+    setFormErrors({});
+    setFormOpen(true);
+  };
+
   const validateForm = () => {
     const errs = {};
     if (!form.machine) errs.machine = "Select a machine.";
@@ -97,7 +135,7 @@ function MaintenancePage() {
     return errs;
   };
 
-  const handleCreate = async (event) => {
+  const handleSave = async (event) => {
     event.preventDefault();
     const errs = validateForm();
     if (Object.keys(errs).length > 0) {
@@ -107,26 +145,27 @@ function MaintenancePage() {
 
     setSaving(true);
     setFormErrors({});
+    const payload = {
+      machine: Number(form.machine),
+      maintenance: form.maintenance.trim(),
+      technician: form.technician.trim(),
+      status: form.status,
+      date: form.date,
+    };
+
     try {
-      await api.createMaintenanceRecord({
-        machine: Number(form.machine),
-        maintenance: form.maintenance.trim(),
-        technician: form.technician.trim(),
-        status: form.status,
-        date: form.date,
-      });
-      addToast("Maintenance record added.", "success");
+      if (editingRecord) {
+        await api.updateMaintenanceRecord(editingRecord.id, payload);
+        addToast("Maintenance record updated.", "success");
+      } else {
+        await api.createMaintenanceRecord(payload);
+        addToast("Maintenance record added.", "success");
+      }
       setFormOpen(false);
-      setForm({
-        machine: machines[0] ? String(machines[0].id) : "",
-        maintenance: "",
-        technician: "",
-        status: "Pending",
-        date: getTodayIso(),
-      });
-      await loadData();
+      setEditingRecord(null);
+      loadData();
     } catch (err) {
-      addToast(err.message || "Failed to add maintenance record.", "error");
+      addToast(err.message || "Failed to save maintenance record.", "error");
     } finally {
       setSaving(false);
     }
@@ -138,7 +177,7 @@ function MaintenancePage() {
     try {
       await api.updateMaintenanceRecord(record.id, { status: nextStatus });
       addToast(`Marked record as ${nextStatus}.`, "success");
-      await loadData();
+      loadData();
     } catch (err) {
       addToast(err.message || "Failed to update status.", "error");
     } finally {
@@ -153,7 +192,7 @@ function MaintenancePage() {
       await api.deleteMaintenanceRecord(deleteTarget.id);
       addToast("Maintenance record deleted.", "success");
       setDeleteTarget(null);
-      await loadData();
+      loadData();
     } catch (err) {
       addToast(err.message || "Failed to delete record.", "error");
     } finally {
@@ -163,6 +202,10 @@ function MaintenancePage() {
 
   const pendingCount = records.filter((r) => r.status === "Pending").length;
   const completedCount = records.filter((r) => r.status === "Completed").length;
+  const completionRate =
+    records.length === 0
+      ? 0
+      : Math.round((completedCount / records.length) * 100);
 
   return (
     <div className="page-container">
@@ -170,13 +213,13 @@ function MaintenancePage() {
         <div>
           <h1>Maintenance History</h1>
           <p className="page-subtitle">
-            Track scheduled and completed maintenance tasks across all machines
+            Schedule tasks, assign technicians, and track completion across machines
           </p>
         </div>
         <button
           type="button"
           className="btn btn-primary"
-          onClick={() => setFormOpen(true)}
+          onClick={openCreateModal}
           disabled={machines.length === 0}
         >
           <Plus size={16} />
@@ -202,6 +245,12 @@ function MaintenancePage() {
           value={completedCount}
           description="Finished work"
           accent="success"
+        />
+        <StatCard
+          title="Completion Rate"
+          value={`${completionRate}%`}
+          description="Completed vs total"
+          accent="primary"
         />
       </div>
 
@@ -248,7 +297,7 @@ function MaintenancePage() {
         </div>
       </div>
 
-      {loading && <LoadingState message="Loading maintenance history..." />}
+      {loading && <TableSkeleton rows={5} />}
       {!loading && error && <ErrorBanner message={error} onRetry={loadData} />}
 
       {!loading && !error && records.length === 0 && (
@@ -306,9 +355,19 @@ function MaintenancePage() {
                   </button>
                   <button
                     type="button"
+                    className="icon-btn"
+                    onClick={() => openEditModal(record)}
+                    aria-label={`Edit maintenance record ${record.maintenance}`}
+                    title="Edit record"
+                  >
+                    <Pencil size={15} />
+                  </button>
+                  <button
+                    type="button"
                     className="icon-btn icon-btn-danger"
                     onClick={() => setDeleteTarget(record)}
                     aria-label={`Delete maintenance record ${record.maintenance}`}
+                    title="Delete record"
                   >
                     <Trash2 size={15} />
                   </button>
@@ -320,14 +379,24 @@ function MaintenancePage() {
       )}
 
       {formOpen && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="maint-modal-title">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="maint-modal-title"
+        >
           <div className="modal-card">
             <div className="modal-header">
-              <h2 id="maint-modal-title">Add Maintenance Record</h2>
+              <h2 id="maint-modal-title">
+                {editingRecord ? "Edit Maintenance Record" : "Add Maintenance Record"}
+              </h2>
               <button
                 type="button"
                 className="icon-btn"
-                onClick={() => setFormOpen(false)}
+                onClick={() => {
+                  setFormOpen(false);
+                  setEditingRecord(null);
+                }}
                 disabled={saving}
                 aria-label="Close form"
               >
@@ -335,7 +404,7 @@ function MaintenancePage() {
               </button>
             </div>
 
-            <form onSubmit={handleCreate} noValidate className="form-grid">
+            <form onSubmit={handleSave} noValidate className="form-grid">
               <div className="form-field form-field-full">
                 <label htmlFor="maint-machine">Machine</label>
                 <select
@@ -422,13 +491,20 @@ function MaintenancePage() {
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => setFormOpen(false)}
+                  onClick={() => {
+                    setFormOpen(false);
+                    setEditingRecord(null);
+                  }}
                   disabled={saving}
                 >
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={saving}>
-                  {saving ? "Saving..." : "Save Record"}
+                  {saving
+                    ? "Saving..."
+                    : editingRecord
+                    ? "Save Changes"
+                    : "Save Record"}
                 </button>
               </div>
             </form>

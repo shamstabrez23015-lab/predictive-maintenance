@@ -85,3 +85,37 @@ export function getBadgeVariant(value) {
       return "neutral";
   }
 }
+
+export function computeMetricTrend(readings, key, transform = (v) => v) {
+  const values = readings
+    .map((r) => Number(transform(r[key])))
+    .filter((v) => Number.isFinite(v));
+
+  if (values.length === 0) {
+    return null;
+  }
+
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const avg = values.reduce((sum, v) => sum + v, 0) / values.length;
+  const first = values[0];
+  const last = values[values.length - 1];
+  const delta = last - first;
+  const threshold = Math.max(Math.abs(avg) * 0.03, 0.2);
+
+  let direction = "Stable";
+  if (values.length >= 2) {
+    if (delta > threshold) direction = "Rising";
+    else if (delta < -threshold) direction = "Falling";
+  }
+
+  return {
+    min: Number(min.toFixed(1)),
+    avg: Number(avg.toFixed(1)),
+    max: Number(max.toFixed(1)),
+    latest: Number(last.toFixed(1)),
+    delta: Number(delta.toFixed(1)),
+    direction,
+    count: values.length,
+  };
+}

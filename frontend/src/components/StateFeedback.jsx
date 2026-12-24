@@ -36,3 +36,36 @@ export function EmptyState({ title = "No records found", description, action }) 
     </div>
   );
 }
+
+export function DashboardSkeleton() {
+  return (
+    <div className="skeleton-wrap" aria-busy="true" aria-label="Loading dashboard">
+      <div className="stats-container">
+        {[1, 2, 3, 4].map((idx) => (
+          <div key={idx} className="skeleton-card">
+            <div className="skeleton-line skeleton-sm" />
+            <div className="skeleton-line skeleton-lg" />
+            <div className="skeleton-line skeleton-xs" />
+          </div>
+        ))}
+      </div>
+      <div className="skeleton-panel" />
+      <div className="sensor-grid sensor-grid-3">
+        {[1, 2, 3].map((idx) => (
+          <div key={idx} className="skeleton-chart" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function TableSkeleton({ rows = 5 }) {
+  return (
+    <div className="skeleton-table" aria-busy="true" aria-label="Loading records">
+      <div className="skeleton-row skeleton-row-head" />
+      {Array.from({ length: rows }).map((_, idx) => (
+        <div key={idx} className="skeleton-row" />
+      ))}
+    </div>
+  );
+}

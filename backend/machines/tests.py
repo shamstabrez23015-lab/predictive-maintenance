@@ -860,3 +860,110 @@ class PredictionAPITests(APITestCase):
                 format="json",
             )
             self.assertEqual(unavail.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+
+
+class SensorSimulatorIntegrationTests(APITestCase):
+    def setUp(self):
+        self.healthy = Machine.objects.create(
+            name="Sim Healthy",
+            machine_type="Pump",
+            location="Plant A",
+            temperature=62.0,
+            pressure=38.0,
+            vibration=1.5,
+            status="Healthy",
+        )
+        self.critical = Machine.objects.create(
+            name="Sim Critical",
+            machine_type="Press",
+            location="Plant A",
+            temperature=88.0,
+            pressure=62.0,
+            vibration=6.9,
+            status="Critical",
+        )
+
+    def test_simulator_posts_valid_simulated_readings_through_api(self):
+        from sensor_simulator import PROFILE_RANGES, SensorSimulator
+
+        django_client = self.client
+
+        class TestApiAdapter:
+            def get_machines(self):
+                return django_client.get(reverse("machine-list")).data
+
+            def post_sensor_reading(self, payload):
+                resp = django_client.post(
+                    reverse("sensorreading-list"),
+                    payload,
+                    format="json",
+                )
+                assert resp.status_code == status.HTTP_201_CREATED, resp.data
+                return resp.data
+
+        simulator = SensorSimulator(
+            api_client=TestApiAdapter(),
+            interval=0.1,
+            mode="mixed",
+            max_readings=10,
+            seed=7,
+        )
+        summary = simulator.run(cycles=2)
+
+        self.assertEqual(summary["cycles_completed"], 2)
+        self.assertEqual(summary["readings_sent"], 4)
+        self.assertEqual(summary["errors"], 0)
+        self.assertEqual(SensorReading.objects.filter(is_simulated=True).count(), 4)
+
+        # Verify bounded ranges and RPM persistence on Machine
+        for state in simulator.states:
+            ranges = PROFILE_RANGES[state.profile]
+            for metric in ("temperature", "pressure", "vibration", "rpm"):
+                low, high, _ = ranges[metric]
+                val = getattr(state, metric)
+                self.assertGreaterEqual(val, low)
+                self.assertLessEqual(val, high)
+
+        self.healthy.refresh_from_db()
+        self.critical.refresh_from_db()
+        self.assertIsNotNone(self.healthy.rpm)
+        self.assertIsNotNone(self.critical.rpm)
+        self.assertGreater(Alert.objects.filter(machine=self.critical).count(), 0)
+
+        # Verify ?is_simulated filter
+        sim_only = self.client.get(
+            reverse("sensorreading-list"),
+            {"is_simulated": "true"},
+        )
+        self.assertEqual(sim_only.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(sim_only.data), 4)
+
+        bad_filter = self.client.get(
+            reverse("sensorreading-list"),
+            {"is_simulated": "maybe"},
+        )
+        self.assertEqual(bad_filter.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_simulator_respects_max_readings_cap(self):
+        from sensor_simulator import SensorSimulator
+
+        class FakeClient:
+            def get_machines(self):
+                return [
+                    {"id": 1, "name": "M1", "status": "Healthy"},
+                    {"id": 2, "name": "M2", "status": "Warning"},
+                ]
+
+            def post_sensor_reading(self, payload):
+                return {"id": 1, **payload}
+
+        sim = SensorSimulator(
+            api_client=FakeClient(),
+            interval=0.1,
+            mode="mixed",
+            max_readings=3,
+            seed=1,
+        )
+        summary = sim.run(cycles=5)
+        self.assertEqual(summary["readings_sent"], 3)
+        self.assertEqual(summary["errors"], 0)

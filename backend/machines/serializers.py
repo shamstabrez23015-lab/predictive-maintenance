@@ -34,6 +34,11 @@ class MachineSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Vibration cannot be negative.")
         return value
 
+    def validate_rpm(self, value):
+        if value is not None and (value < 0 or value > 20000):
+            raise serializers.ValidationError("RPM must be between 0 and 20000.")
+        return value
+
 
 class SensorReadingSerializer(serializers.ModelSerializer):
     machine_name = serializers.CharField(source="machine.name", read_only=True)
@@ -47,6 +52,8 @@ class SensorReadingSerializer(serializers.ModelSerializer):
             "temperature",
             "pressure",
             "vibration",
+            "rpm",
+            "is_simulated",
             "timestamp",
         ]
         read_only_fields = ["id", "machine_name", "timestamp"]
@@ -66,6 +73,11 @@ class SensorReadingSerializer(serializers.ModelSerializer):
     def validate_vibration(self, value):
         if value < 0:
             raise serializers.ValidationError("Vibration cannot be negative.")
+        return value
+
+    def validate_rpm(self, value):
+        if value is not None and (value < 0 or value > 20000):
+            raise serializers.ValidationError("RPM must be between 0 and 20000.")
         return value
 
     def create(self, validated_data):

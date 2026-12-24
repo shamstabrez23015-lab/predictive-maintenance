@@ -16,6 +16,7 @@ class Machine(models.Model):
     temperature = models.FloatField(default=0)
     pressure = models.FloatField(default=0)
     vibration = models.FloatField(default=0)
+    rpm = models.FloatField(null=True, blank=True)
 
     status = models.CharField(
         max_length=20,
@@ -44,6 +45,8 @@ class SensorReading(models.Model):
     temperature = models.FloatField()
     pressure = models.FloatField()
     vibration = models.FloatField()
+    rpm = models.FloatField(null=True, blank=True)
+    is_simulated = models.BooleanField(default=False)
 
     timestamp = models.DateTimeField(auto_now_add=True)
 

@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, RefreshCw } from "lucide-react";
+import { ArrowRight, Pause, Play, Radio, RefreshCw } from "lucide-react";
 import AlertCard from "../components/AlertCard";
 import MachineRow from "../components/MachineRow";
 import MaintenanceRow from "../components/MaintenanceRow";
 import PredictionCard from "../components/PredictionCard";
 import RecommendationCard from "../components/RecommendationCard";
 import SensorChart from "../components/SensorChart";
-import { EmptyState, ErrorBanner, LoadingState } from "../components/StateFeedback";
+import {
+  DashboardSkeleton,
+  EmptyState,
+  ErrorBanner,
+} from "../components/StateFeedback";
 import StatCard from "../components/StatCard";
 import { usePreferences } from "../context/PreferencesContext";
 import { api, unwrapList } from "../services/api";
@@ -20,7 +24,7 @@ import {
 } from "../utils/format";
 
 function Dashboard() {
-  const { preferences } = usePreferences();
+  const { preferences, updatePreferences } = usePreferences();
   const [machines, setMachines] = useState([]);
   const [sensorReadings, setSensorReadings] = useState([]);
   const [alerts, setAlerts] = useState([]);
@@ -32,8 +36,11 @@ function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
-
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
+
+  const livePollingEnabled = preferences.autoRefreshSeconds > 0;
 
   const loadDashboard = useCallback(({ silent = false } = {}) => {
     if (silent) {
@@ -41,22 +48,32 @@ function Dashboard() {
     } else {
       setLoading(true);
     }
-    setError("");
     setRefreshTick((tick) => tick + 1);
   }, []);
+
+  const toggleLivePolling = () => {
+    updatePreferences({
+      autoRefreshSeconds: livePollingEnabled ? 0 : 10,
+    });
+  };
 
   useEffect(() => {
     let active = true;
 
     async function fetchAll() {
       try {
+        const readingParams = {
+          ordering: "timestamp",
+          page: 1,
+          page_size: preferences.chartReadingsLimit,
+        };
+        if (selectedMachineId !== "all") {
+          readingParams.machine = selectedMachineId;
+        }
+
         const [machineRes, readingRes, alertRes, maintRes] = await Promise.all([
           api.getMachines({ ordering: "id" }),
-          api.getSensorReadings({
-            ordering: "timestamp",
-            page: 1,
-            page_size: preferences.chartReadingsLimit,
-          }),
+          api.getSensorReadings(readingParams),
           api.getAlerts({ ordering: "-created_at", page: 1, page_size: 5 }),
           api.getMaintenanceHistory({ ordering: "-date", page: 1, page_size: 5 }),
         ]);
@@ -68,15 +85,21 @@ function Dashboard() {
         setAlerts(unwrapList(alertRes));
         setMaintenanceRecords(unwrapList(maintRes));
         setError("");
+        setLastUpdated(new Date().toISOString());
+        setHasLoadedOnce(true);
 
-        // Fetch a live dry-run ML prediction for the highest-risk machine.
+        // Fetch a live dry-run ML prediction for the selected machine (or highest-risk machine).
         if (machineList.length > 0) {
-          const topMachine = [...machineList].sort(
-            (a, b) => b.failure_probability - a.failure_probability
-          )[0];
+          const targetMachine =
+            selectedMachineId !== "all"
+              ? machineList.find((m) => String(m.id) === String(selectedMachineId)) ||
+                machineList[0]
+              : [...machineList].sort(
+                  (a, b) => b.failure_probability - a.failure_probability
+                )[0];
           try {
             const pred = await api.predictFailure({
-              machine_id: topMachine.id,
+              machine_id: targetMachine.id,
               update_machine: false,
             });
             if (!active) return;
@@ -106,9 +129,9 @@ function Dashboard() {
     return () => {
       active = false;
     };
-  }, [preferences.chartReadingsLimit, refreshTick]);
+  }, [preferences.chartReadingsLimit, selectedMachineId, refreshTick]);
 
-  // Honor real auto-refresh preference from Settings.
+  // Honor real auto-refresh preference from Settings or the Live toggle.
   useEffect(() => {
     if (!preferences.autoRefreshSeconds) return undefined;
     const interval = setInterval(() => {
@@ -122,48 +145,52 @@ function Dashboard() {
   const warningMachines = machines.filter((m) => m.status === "Warning").length;
   const criticalMachines = machines.filter((m) => m.status === "Critical").length;
 
-  const highestRiskMachine = useMemo(() => {
+  const hasSimulatedReadings = useMemo(
+    () => sensorReadings.some((r) => Boolean(r.is_simulated)),
+    [sensorReadings]
+  );
+
+  const focusMachine = useMemo(() => {
     if (machines.length === 0) return null;
+    if (selectedMachineId !== "all") {
+      return (
+        machines.find((m) => String(m.id) === String(selectedMachineId)) ||
+        machines[0]
+      );
+    }
     return [...machines].sort(
       (a, b) => b.failure_probability - a.failure_probability
     )[0];
-  }, [machines]);
-
-  const filteredReadings = useMemo(() => {
-    if (selectedMachineId === "all") return sensorReadings;
-    return sensorReadings.filter(
-      (reading) => String(reading.machine) === String(selectedMachineId)
-    );
-  }, [sensorReadings, selectedMachineId]);
+  }, [machines, selectedMachineId]);
 
   const temperatureData = useMemo(
     () =>
-      filteredReadings.map((reading) => ({
+      sensorReadings.map((reading) => ({
         time: formatShortTime(reading.timestamp),
         temperature: convertTemperature(
           reading.temperature,
           preferences.temperatureUnit
         ),
       })),
-    [filteredReadings, preferences.temperatureUnit]
+    [sensorReadings, preferences.temperatureUnit]
   );
 
   const pressureData = useMemo(
     () =>
-      filteredReadings.map((reading) => ({
+      sensorReadings.map((reading) => ({
         time: formatShortTime(reading.timestamp),
         pressure: reading.pressure,
       })),
-    [filteredReadings]
+    [sensorReadings]
   );
 
   const vibrationData = useMemo(
     () =>
-      filteredReadings.map((reading) => ({
+      sensorReadings.map((reading) => ({
         time: formatShortTime(reading.timestamp),
         vibration: reading.vibration,
       })),
-    [filteredReadings]
+    [sensorReadings]
   );
 
   const distributionPct = (count) =>
@@ -171,14 +198,14 @@ function Dashboard() {
 
   const displayProb = prediction
     ? getRiskPercent(prediction.failure_probability)
-    : highestRiskMachine
-    ? getRiskPercent(highestRiskMachine.failure_probability)
+    : focusMachine
+    ? getRiskPercent(focusMachine.failure_probability)
     : 0;
 
   const displayRisk = prediction
     ? prediction.risk_level
-    : highestRiskMachine
-    ? getRiskLevel(highestRiskMachine.failure_probability)
+    : focusMachine
+    ? getRiskLevel(focusMachine.failure_probability)
     : "Low";
 
   const topRecommendation =
@@ -193,28 +220,65 @@ function Dashboard() {
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1>Predictive Maintenance Dashboard</h1>
+          <div className="title-with-badge">
+            <h1>Predictive Maintenance Dashboard</h1>
+            {hasSimulatedReadings && (
+              <span className="simulated-badge" title="Recent readings include simulated telemetry">
+                <Radio size={13} />
+                Simulated Data Active
+              </span>
+            )}
+          </div>
           <p className="page-subtitle">
             Live industrial machine health, telemetry, and ML failure risk
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={() => loadDashboard({ silent: true })}
-          disabled={loading || refreshing}
-        >
-          <RefreshCw size={15} className={refreshing ? "spin" : ""} />
-          {refreshing ? "Refreshing..." : "Refresh"}
-        </button>
+
+        <div className="live-controls">
+          {lastUpdated && (
+            <span className="last-updated" title="Last successful API refresh">
+              <i
+                className={`live-dot${livePollingEnabled ? " live-dot-active" : ""}`}
+                aria-hidden="true"
+              />
+              Last updated: {formatDateTime(lastUpdated)}
+            </span>
+          )}
+          <button
+            type="button"
+            className={`btn ${livePollingEnabled ? "btn-primary" : "btn-secondary"} btn-sm`}
+            onClick={toggleLivePolling}
+            aria-pressed={livePollingEnabled}
+          >
+            {livePollingEnabled ? <Pause size={14} /> : <Play size={14} />}
+            {livePollingEnabled
+              ? `Live (${preferences.autoRefreshSeconds}s)`
+              : "Enable Live"}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => loadDashboard({ silent: true })}
+            disabled={loading || refreshing}
+          >
+            <RefreshCw size={14} className={refreshing ? "spin" : ""} />
+            {refreshing ? "Refreshing..." : "Refresh"}
+          </button>
+        </div>
       </div>
 
-      {loading && <LoadingState message="Loading live dashboard data..." />}
-      {!loading && error && (
+      {loading && !hasLoadedOnce && <DashboardSkeleton />}
+      {!loading && error && !hasLoadedOnce && (
         <ErrorBanner message={error} onRetry={() => loadDashboard()} />
       )}
+      {error && hasLoadedOnce && (
+        <ErrorBanner
+          message={`Live refresh failed (showing last known data): ${error}`}
+          onRetry={() => loadDashboard({ silent: true })}
+        />
+      )}
 
-      {!loading && !error && (
+      {hasLoadedOnce && (
         <>
           <div className="stats-container">
             <StatCard
@@ -375,16 +439,20 @@ function Dashboard() {
             </div>
           </section>
 
-          {highestRiskMachine && (
+          {focusMachine && (
             <section className="dashboard-section">
-              <h2>Highest-Risk Machine Prediction</h2>
+              <h2>
+                {selectedMachineId === "all"
+                  ? "Highest-Risk Machine Prediction"
+                  : `ML Prediction — ${focusMachine.name}`}
+              </h2>
               {predictionError && (
                 <ErrorBanner
                   message={`Live ML prediction unavailable: ${predictionError}`}
                 />
               )}
               <PredictionCard
-                machine={highestRiskMachine.name}
+                machine={focusMachine.name}
                 probability={displayProb}
                 prediction={
                   displayProb >= 70
@@ -399,7 +467,7 @@ function Dashboard() {
                 datasetType={prediction?.dataset_type}
                 actions={
                   <Link
-                    to={`/machines/${highestRiskMachine.id}`}
+                    to={`/machines/${focusMachine.id}`}
                     className="btn btn-primary btn-sm"
                   >
                     Inspect Machine
@@ -412,11 +480,11 @@ function Dashboard() {
 
           {prediction?.recommendations?.length > 0 && (
             <section className="dashboard-section">
-              <h2>Recommended Actions ({highestRiskMachine?.name})</h2>
+              <h2>Recommended Actions ({focusMachine?.name})</h2>
               {prediction.recommendations.slice(0, 4).map((rec, index) => (
                 <RecommendationCard
                   key={`${rec.metric}-${index}`}
-                  machine={highestRiskMachine?.name}
+                  machine={focusMachine?.name}
                   recommendation={rec.action}
                   priority={`${rec.priority} Priority`}
                   reason={rec.reason}

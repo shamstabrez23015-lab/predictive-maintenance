@@ -22,8 +22,17 @@ class MachineAdmin(admin.ModelAdmin):
 
 @admin.register(SensorReading)
 class SensorReadingAdmin(admin.ModelAdmin):
-    list_display = ("id", "machine", "temperature", "pressure", "vibration", "timestamp")
-    list_filter = ("machine",)
+    list_display = (
+        "id",
+        "machine",
+        "temperature",
+        "pressure",
+        "vibration",
+        "rpm",
+        "is_simulated",
+        "timestamp",
+    )
+    list_filter = ("machine", "is_simulated")
     ordering = ("-timestamp",)
 
 

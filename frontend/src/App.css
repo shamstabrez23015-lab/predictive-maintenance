@@ -881,9 +881,254 @@ body {
   display: inline-flex;
 }
 
+/* Day 4: Live indicator, Simulated pill, Trend cards, Skeletons & Hover polish */
+.stat-card,
+.sensor-chart,
+.alert-card,
+.prediction-card,
+.recommendation-card {
+  transition: box-shadow 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+}
+
+.stat-card:hover,
+.sensor-chart:hover,
+.prediction-card:hover {
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+  border-color: #d1d5db;
+}
+
+.machine-row,
+.maintenance-row {
+  transition: background 0.15s ease;
+}
+
+.machine-row:hover,
+.maintenance-row:hover {
+  background: #f9fafb;
+}
+
+.alert-card:hover,
+.recommendation-card:hover {
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+
+.live-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.last-updated {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #9ca3af;
+  display: inline-block;
+}
+
+.live-dot-active {
+  background: #16a34a;
+  box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.6);
+  animation: livePulse 1.8s infinite;
+}
+
+@keyframes livePulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(22, 163, 74, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(22, 163, 74, 0);
+  }
+}
+
+.simulated-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  white-space: nowrap;
+}
+
+.inline-form-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+}
+
+.trend-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.trend-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 16px 18px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.trend-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.trend-card-header h3 {
+  margin: 0;
+  font-size: 15px;
+  color: #111827;
+}
+
+.trend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.trend-rising {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.trend-falling {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.trend-stable {
+  background: #f3f4f6;
+  color: #374151;
+}
+
+.trend-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.trend-stats strong {
+  display: block;
+  font-size: 15px;
+  color: #111827;
+  margin-top: 2px;
+}
+
+/* Loading Skeletons */
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-line,
+.skeleton-panel,
+.skeleton-chart,
+.skeleton-row {
+  background: linear-gradient(90deg, #f3f4f6 25%, #e5e7eb 50%, #f3f4f6 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+  border-radius: 8px;
+}
+
+.skeleton-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.skeleton-card {
+  flex: 1;
+  min-width: 170px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skeleton-sm {
+  height: 12px;
+  width: 55%;
+}
+
+.skeleton-lg {
+  height: 30px;
+  width: 40%;
+}
+
+.skeleton-xs {
+  height: 10px;
+  width: 70%;
+}
+
+.skeleton-panel {
+  height: 92px;
+  border: 1px solid #e5e7eb;
+}
+
+.skeleton-chart {
+  height: 290px;
+  border: 1px solid #e5e7eb;
+}
+
+.skeleton-table {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.skeleton-row {
+  height: 36px;
+}
+
+.skeleton-row-head {
+  height: 28px;
+  opacity: 0.7;
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 1180px) {
-  .sensor-grid-3 {
+  .sensor-grid-3,
+  .trend-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .inline-form-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -903,12 +1148,14 @@ body {
 
   .sensor-grid,
   .sensor-grid-3,
+  .trend-grid,
   .settings-grid,
   .info-grid {
     grid-template-columns: 1fr;
   }
 
-  .inline-form {
+  .inline-form,
+  .inline-form-4 {
     grid-template-columns: 1fr 1fr;
   }
 

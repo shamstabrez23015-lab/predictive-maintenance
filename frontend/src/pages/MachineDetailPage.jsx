@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import {
-  ArrowLeft,
-  Cpu,
-  Pencil,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { ArrowLeft, Cpu, Pencil, Plus, Radio, Trash2 } from "lucide-react";
 import AlertCard from "../components/AlertCard";
 import ConfirmDialog from "../components/ConfirmDialog";
 import MachineFormModal from "../components/MachineFormModal";
@@ -14,7 +8,11 @@ import MaintenanceRow from "../components/MaintenanceRow";
 import PredictionCard from "../components/PredictionCard";
 import RecommendationCard from "../components/RecommendationCard";
 import SensorChart from "../components/SensorChart";
-import { EmptyState, ErrorBanner, LoadingState } from "../components/StateFeedback";
+import {
+  DashboardSkeleton,
+  EmptyState,
+  ErrorBanner,
+} from "../components/StateFeedback";
 import StatCard from "../components/StatCard";
 import StatusBadge from "../components/StatusBadge";
 import { usePreferences } from "../context/PreferencesContext";
@@ -54,10 +52,10 @@ function MachineDetailPage() {
     temperature: "",
     pressure: "",
     vibration: "",
+    rpm: "",
   });
   const [readingErrors, setReadingErrors] = useState({});
   const [addingReading, setAddingReading] = useState(false);
-
   const [refreshTick, setRefreshTick] = useState(0);
 
   const loadMachineDetails = useCallback(() => {
@@ -84,6 +82,7 @@ function MachineDetailPage() {
           temperature: machineRes.temperature,
           pressure: machineRes.pressure,
           vibration: machineRes.vibration,
+          rpm: machineRes.rpm ?? "",
         });
         setError("");
       })
@@ -113,7 +112,7 @@ function MachineDetailPage() {
         `ML prediction updated (${getRiskPercent(result.failure_probability)}% failure risk).`,
         "success"
       );
-      await loadMachineDetails();
+      loadMachineDetails();
     } catch (err) {
       addToast(err.message || "Failed to run prediction.", "error");
     } finally {
@@ -127,7 +126,7 @@ function MachineDetailPage() {
       await api.updateMachine(machine.id, payload);
       addToast(`Updated ${payload.name}.`, "success");
       setEditOpen(false);
-      await loadMachineDetails();
+      loadMachineDetails();
     } catch (err) {
       addToast(err.message || "Failed to update machine.", "error");
     } finally {
@@ -153,6 +152,8 @@ function MachineDetailPage() {
     const temp = Number(readingForm.temperature);
     const pressure = Number(readingForm.pressure);
     const vibration = Number(readingForm.vibration);
+    const hasRpm = readingForm.rpm !== "" && readingForm.rpm !== null;
+    const rpm = hasRpm ? Number(readingForm.rpm) : null;
 
     if (readingForm.temperature === "" || Number.isNaN(temp) || temp < -273.15) {
       errs.temperature = "Temperature must be >= -273.15 °C.";
@@ -162,6 +163,9 @@ function MachineDetailPage() {
     }
     if (readingForm.vibration === "" || Number.isNaN(vibration) || vibration < 0) {
       errs.vibration = "Vibration must be 0 or greater.";
+    }
+    if (hasRpm && (Number.isNaN(rpm) || rpm < 0 || rpm > 20000)) {
+      errs.rpm = "RPM must be between 0 and 20000.";
     }
 
     if (Object.keys(errs).length > 0) {
@@ -177,9 +181,11 @@ function MachineDetailPage() {
         temperature: temp,
         pressure,
         vibration,
+        ...(hasRpm ? { rpm } : {}),
+        is_simulated: false,
       });
       addToast("Sensor reading recorded and processed.", "success");
-      await loadMachineDetails();
+      loadMachineDetails();
     } catch (err) {
       addToast(err.message || "Failed to record reading.", "error");
     } finally {
@@ -220,7 +226,7 @@ function MachineDetailPage() {
   if (loading) {
     return (
       <div className="page-container">
-        <LoadingState message="Loading machine details..." />
+        <DashboardSkeleton />
       </div>
     );
   }
@@ -241,6 +247,8 @@ function MachineDetailPage() {
 
   const riskLevel = getRiskLevel(machine.failure_probability);
   const riskPct = getRiskPercent(machine.failure_probability);
+  const pendingMaint = maintenance.filter((m) => m.status === "Pending").length;
+  const completedMaint = maintenance.filter((m) => m.status === "Completed").length;
 
   return (
     <div className="page-container">
@@ -296,25 +304,57 @@ function MachineDetailPage() {
             preferences.temperatureUnit
           )}
           description="Latest reading"
-          accent={machine.temperature >= 85 ? "danger" : machine.temperature >= 75 ? "warning" : "success"}
+          accent={
+            machine.temperature >= 85
+              ? "danger"
+              : machine.temperature >= 75
+              ? "warning"
+              : "success"
+          }
         />
         <StatCard
           title="Pressure"
           value={`${machine.pressure} PSI`}
           description="Latest reading"
-          accent={machine.pressure >= 60 ? "danger" : machine.pressure >= 50 ? "warning" : "success"}
+          accent={
+            machine.pressure >= 60
+              ? "danger"
+              : machine.pressure >= 50
+              ? "warning"
+              : "success"
+          }
         />
         <StatCard
           title="Vibration"
           value={`${machine.vibration} mm/s`}
           description="Latest reading"
-          accent={machine.vibration >= 6 ? "danger" : machine.vibration >= 4 ? "warning" : "success"}
+          accent={
+            machine.vibration >= 6
+              ? "danger"
+              : machine.vibration >= 4
+              ? "warning"
+              : "success"
+          }
         />
+        {machine.rpm !== null && machine.rpm !== undefined && (
+          <StatCard
+            title="RPM"
+            value={`${machine.rpm}`}
+            description="Rotational speed"
+            accent="primary"
+          />
+        )}
         <StatCard
           title="Failure Risk"
           value={`${riskPct}%`}
           description={`${riskLevel} risk level`}
-          accent={riskLevel === "High" ? "danger" : riskLevel === "Medium" ? "warning" : "success"}
+          accent={
+            riskLevel === "High"
+              ? "danger"
+              : riskLevel === "Medium"
+              ? "warning"
+              : "success"
+          }
         />
       </div>
 
@@ -354,7 +394,11 @@ function MachineDetailPage() {
 
       <section className="dashboard-section">
         <h2>Record New Sensor Reading</h2>
-        <form onSubmit={handleAddReading} className="panel inline-form" noValidate>
+        <form
+          onSubmit={handleAddReading}
+          className="panel inline-form inline-form-4"
+          noValidate
+        >
           <div className="form-field">
             <label htmlFor="reading-temp">Temperature (°C)</label>
             <input
@@ -400,6 +444,22 @@ function MachineDetailPage() {
               <span className="field-error">{readingErrors.vibration}</span>
             )}
           </div>
+          <div className="form-field">
+            <label htmlFor="reading-rpm">RPM (optional)</label>
+            <input
+              id="reading-rpm"
+              type="number"
+              step="10"
+              placeholder="e.g., 1500"
+              value={readingForm.rpm}
+              onChange={(e) =>
+                setReadingForm((p) => ({ ...p, rpm: e.target.value }))
+              }
+            />
+            {readingErrors.rpm && (
+              <span className="field-error">{readingErrors.rpm}</span>
+            )}
+          </div>
           <button
             type="submit"
             className="btn btn-primary"
@@ -443,7 +503,11 @@ function MachineDetailPage() {
         {readings.length === 0 ? (
           <EmptyState title="No sensor readings recorded for this machine" />
         ) : (
-          <div className={`data-table-wrap${preferences.compactTables ? " table-compact" : ""}`}>
+          <div
+            className={`data-table-wrap${
+              preferences.compactTables ? " table-compact" : ""
+            }`}
+          >
             <table className="data-table">
               <thead>
                 <tr>
@@ -451,6 +515,8 @@ function MachineDetailPage() {
                   <th>Temperature</th>
                   <th>Pressure</th>
                   <th>Vibration</th>
+                  <th>RPM</th>
+                  <th>Source</th>
                 </tr>
               </thead>
               <tbody>
@@ -465,6 +531,16 @@ function MachineDetailPage() {
                     </td>
                     <td>{r.pressure} PSI</td>
                     <td>{r.vibration} mm/s</td>
+                    <td>{r.rpm !== null && r.rpm !== undefined ? r.rpm : "—"}</td>
+                    <td>
+                      {r.is_simulated ? (
+                        <span className="simulated-badge">
+                          <Radio size={12} /> Simulated
+                        </span>
+                      ) : (
+                        <StatusBadge label="Recorded" variant="neutral" />
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -494,7 +570,14 @@ function MachineDetailPage() {
         </section>
 
         <section className="dashboard-section">
-          <h2>Maintenance History ({maintenance.length})</h2>
+          <div className="section-header">
+            <h2>
+              Maintenance History ({completedMaint} Done / {pendingMaint} Pending)
+            </h2>
+            <Link to={`/maintenance?machine=${machine.id}`} className="text-link">
+              Schedule Task
+            </Link>
+          </div>
           {maintenance.length === 0 ? (
             <EmptyState title="No maintenance records for this machine" />
           ) : (

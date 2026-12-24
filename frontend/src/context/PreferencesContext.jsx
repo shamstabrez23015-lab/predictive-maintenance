@@ -17,7 +17,7 @@ function loadPreferences() {
     const parsed = JSON.parse(raw);
     return {
       temperatureUnit: parsed.temperatureUnit === "F" ? "F" : "C",
-      autoRefreshSeconds: [0, 15, 30, 60].includes(Number(parsed.autoRefreshSeconds))
+      autoRefreshSeconds: [0, 10, 15, 30, 60].includes(Number(parsed.autoRefreshSeconds))
         ? Number(parsed.autoRefreshSeconds)
         : 0,
       chartReadingsLimit: [10, 25, 50, 100].includes(Number(parsed.chartReadingsLimit))

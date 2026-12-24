@@ -120,6 +120,23 @@ Day 2 adds a modular scikit-learn failure prediction pipeline under [ml/README.m
 - **Training:** `python backend/ml/train.py` (saves `ml/artifacts/failure_model.joblib` and `ml/artifacts/model_metrics.json`).
 - **Dependencies:** Pinned in `backend/requirements.txt`.
 
+## Live Sensor Data Simulator
+
+Run the standalone simulator alongside Django to stream continuously changing, clearly labeled **simulated** readings (`temperature`, `pressure`, `vibration`, `rpm`, `is_simulated: true`) through `POST /api/sensor-readings/`:
+
+```bash
+# Run continuously every 5s (default safety cap: 200 readings; Ctrl+C to stop)
+python backend/sensor_simulator.py
+
+# Run 3 cycles in mixed mode for specific machines
+python backend/sensor_simulator.py --machines 1,4,7 --mode mixed --cycles 3 --interval 2
+
+# Preview simulated readings without writing to the database
+python backend/sensor_simulator.py --dry-run --cycles 2
+```
+
+Filter simulated vs recorded readings via `GET /api/sensor-readings/?is_simulated=true|false`.
+
 ## Demo Data Seeding
 
 ```bash

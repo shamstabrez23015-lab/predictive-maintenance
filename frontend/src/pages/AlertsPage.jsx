@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, CheckCheck } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Check, CheckCheck, Wrench } from "lucide-react";
 import AlertCard from "../components/AlertCard";
-import { EmptyState, ErrorBanner, LoadingState } from "../components/StateFeedback";
+import {
+  EmptyState,
+  ErrorBanner,
+  TableSkeleton,
+} from "../components/StateFeedback";
 import StatCard from "../components/StatCard";
 import { useToast } from "../context/ToastContext";
 import { api, unwrapList } from "../services/api";
@@ -172,7 +177,7 @@ function AlertsPage() {
         </div>
       </div>
 
-      {loading && <LoadingState message="Loading alerts..." />}
+      {loading && <TableSkeleton rows={4} />}
       {!loading && error && <ErrorBanner message={error} onRetry={loadAlerts} />}
 
       {!loading && !error && alerts.length === 0 && (
@@ -208,6 +213,16 @@ function AlertsPage() {
                 time={timestampText}
                 actions={
                   <>
+                    {alert.status !== "Resolved" && (
+                      <Link
+                        to={`/maintenance?machine=${alert.machine}`}
+                        className="btn btn-secondary btn-sm"
+                        title="Schedule maintenance for this machine"
+                      >
+                        <Wrench size={14} />
+                        Schedule
+                      </Link>
+                    )}
                     {alert.status === "Active" && (
                       <button
                         type="button"

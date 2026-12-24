@@ -135,6 +135,22 @@ class SensorReadingViewSet(viewsets.ModelViewSet):
         machine_id = _parse_int_param(self.request, "machine")
         if machine_id is not None:
             queryset = queryset.filter(machine_id=machine_id)
+        simulated_param = self.request.query_params.get("is_simulated")
+        if simulated_param not in (None, ""):
+            normalized = simulated_param.strip().lower()
+            if normalized in ("true", "1", "yes"):
+                queryset = queryset.filter(is_simulated=True)
+            elif normalized in ("false", "0", "no"):
+                queryset = queryset.filter(is_simulated=False)
+            else:
+                raise ValidationError(
+                    {
+                        "is_simulated": (
+                            f"Invalid value '{simulated_param}'. "
+                            "Use 'true' or 'false'."
+                        )
+                    }
+                )
         return _apply_ordering(
             queryset,
             self.request,
@@ -309,6 +325,8 @@ class PredictView(APIView):
             feature_payload["temperature"] = machine.temperature
             feature_payload["pressure"] = machine.pressure
             feature_payload["vibration"] = machine.vibration
+            if machine.rpm is not None:
+                feature_payload["rpm"] = machine.rpm
 
         for key in (
             "temperature",

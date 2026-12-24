@@ -188,8 +188,11 @@ describe("Predict-X App", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders Dashboard with live API data and ML prediction", async () => {
-    mockBackend();
+  it("renders Dashboard with live API data, simulated badge, and ML prediction", async () => {
+    const fetchSpy = mockBackend({
+      readings: [{ ...MOCK_READINGS[0], rpm: 2200, is_simulated: true }],
+    });
+    const user = userEvent.setup();
     renderAt("/");
 
     expect(
@@ -202,6 +205,42 @@ describe("Predict-X App", () => {
     expect(screen.getByText("Critical vibration detected: 7.2 mm/s")).toBeInTheDocument();
     expect(screen.getByText("Spindle lubrication")).toBeInTheDocument();
     expect(screen.getByText(/Model: random_forest/i)).toBeInTheDocument();
+    expect(screen.getByText(/simulated data active/i)).toBeInTheDocument();
+    expect(screen.getByText(/last updated:/i)).toBeInTheDocument();
+
+    // Selecting a machine triggers a machine-specific sensor-readings request
+    await user.selectOptions(screen.getByLabelText(/machine:/i), "1");
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("machine=1"),
+        expect.anything()
+      );
+    });
+
+    // Toggling Live polling persists the interval preference
+    const liveBtn = screen.getByRole("button", { name: /enable live/i });
+    await user.click(liveBtn);
+    expect(
+      await screen.findByRole("button", { name: /live \(10s\)/i })
+    ).toBeInTheDocument();
+    const saved = JSON.parse(window.localStorage.getItem("predictx_preferences_v1"));
+    expect(saved.autoRefreshSeconds).toBe(10);
+  });
+
+  it("keeps last known Dashboard data when a manual refresh fails", async () => {
+    const fetchSpy = mockBackend();
+    const user = userEvent.setup();
+    renderAt("/");
+
+    expect(await screen.findByText("92%")).toBeInTheDocument();
+
+    fetchSpy.mockRejectedValue(new TypeError("Network down"));
+    await user.click(screen.getByRole("button", { name: /^refresh$/i }));
+
+    expect(
+      await screen.findByText(/live refresh failed \(showing last known data\)/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText("92%")).toBeInTheDocument();
   });
 
   it("navigates via sidebar and renders 404 page for unknown routes", async () => {
@@ -284,7 +323,7 @@ describe("Predict-X App", () => {
     });
   });
 
-  it("toggles maintenance record status on Maintenance page", async () => {
+  it("toggles maintenance record status and edits details on Maintenance page", async () => {
     const fetchSpy = mockBackend();
     const user = userEvent.setup();
     renderAt("/maintenance");
@@ -298,14 +337,50 @@ describe("Predict-X App", () => {
         expect.objectContaining({ method: "PATCH" })
       );
     });
+
+    await user.click(
+      screen.getByRole("button", { name: /edit maintenance record spindle lubrication/i })
+    );
+    const techInput = screen.getByLabelText(/technician/i);
+    await user.clear(techInput);
+    await user.type(techInput, "Priya");
+    await user.click(screen.getByRole("button", { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("/api/maintenance-history/201/"),
+        expect.objectContaining({
+          method: "PATCH",
+          body: expect.stringContaining("Priya"),
+        })
+      );
+    });
   });
 
   it("renders Analytics empty state when no records exist", async () => {
-    mockBackend({ machines: [], readings: [] });
+    mockBackend({ machines: [], readings: [], maintenance: [] });
     renderAt("/analytics");
 
     expect(
       await screen.findByText(/no analytics data yet/i)
+    ).toBeInTheDocument();
+  });
+
+  it("renders Analytics trend cards, risk distribution, and maintenance summary", async () => {
+    mockBackend();
+    renderAt("/analytics");
+
+    expect(
+      await screen.findByRole("heading", { name: /historical sensor trend analysis/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /failure-risk distribution/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /maintenance activity summary/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /tasks by technician/i })
     ).toBeInTheDocument();
   });
 
