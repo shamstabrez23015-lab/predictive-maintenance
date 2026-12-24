@@ -1,19 +1,28 @@
 # Python
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 venv/
+.venv/
 .env
+.env.local
+.env.*.local
 
 # Django
 *.log
 db.sqlite3
+db.sqlite3-journal
+staticfiles/
+media/
 
 # React / Node
 node_modules/
 dist/
+coverage/
 
-# VS Code
+# IDE / Editors
 .vscode/
+.idea/
 
 # OS files
 .DS_Store

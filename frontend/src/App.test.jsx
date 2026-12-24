@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import App from "./App";
+import { AuthProvider } from "./context/AuthContext";
 import { PreferencesProvider } from "./context/PreferencesContext";
 import { ToastProvider } from "./context/ToastContext";
 
@@ -121,6 +122,22 @@ function mockBackend({
     const target = String(url);
     const method = (opts.method || "GET").toUpperCase();
 
+    if (target.includes("/api/auth/me/")) {
+      return makeJsonResponse({
+        authenticated: false,
+        auth_required_for_writes: false,
+        user: null,
+      });
+    }
+    if (target.includes("/api/auth/login/")) {
+      return makeJsonResponse({
+        token: "mock-token-123",
+        user: { id: 1, username: "operator", email: "", is_staff: false },
+      });
+    }
+    if (target.includes("/api/auth/logout/")) {
+      return makeJsonResponse({ detail: "Signed out." });
+    }
     if (target.includes("/api/predict/")) {
       return method === "GET"
         ? makeJsonResponse(MOCK_MODEL_INFO)
@@ -172,7 +189,9 @@ function renderAt(route = "/") {
     <MemoryRouter initialEntries={[route]}>
       <PreferencesProvider>
         <ToastProvider>
-          <App />
+          <AuthProvider>
+            <App />
+          </AuthProvider>
         </ToastProvider>
       </PreferencesProvider>
     </MemoryRouter>
@@ -255,8 +274,8 @@ describe("Predict-X App", () => {
 
     // Unmount and render an unknown path directly.
     renderAt("/does-not-exist");
-    expect(screen.getByText("404")).toBeInTheDocument();
-    expect(screen.getByText(/page not found/i)).toBeInTheDocument();
+    expect(await screen.findByText("404")).toBeInTheDocument();
+    expect(await screen.findByText(/page not found/i)).toBeInTheDocument();
   });
 
   it("supports creating and deleting machines with confirmation on Machines page", async () => {
@@ -397,5 +416,31 @@ describe("Predict-X App", () => {
 
     const saved = JSON.parse(window.localStorage.getItem("predictx_preferences_v1"));
     expect(saved.temperatureUnit).toBe("F");
+  });
+
+  it("signs in and signs out via real auth modal and stores token", async () => {
+    const fetchSpy = mockBackend();
+    const user = userEvent.setup();
+    renderAt("/");
+
+    await user.click(await screen.findByRole("button", { name: /sign in/i }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/username/i), "operator");
+    await user.type(within(dialog).getByLabelText(/password/i), "StrongPass123!");
+    await user.click(within(dialog).getByRole("button", { name: /^sign in$/i }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("/api/auth/login/"),
+        expect.objectContaining({ method: "POST" })
+      );
+    });
+    expect(window.localStorage.getItem("predictx_auth_token")).toBe("mock-token-123");
+    expect(await screen.findByText("operator")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /sign out/i }));
+    await waitFor(() => {
+      expect(window.localStorage.getItem("predictx_auth_token")).toBeNull();
+    });
   });
 });

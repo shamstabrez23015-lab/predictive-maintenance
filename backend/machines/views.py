@@ -1,4 +1,6 @@
-from rest_framework import status, viewsets
+from django.contrib.auth import authenticate
+from rest_framework import permissions, status, viewsets
+from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
@@ -13,6 +15,7 @@ from ml.predictor import (
 
 from .models import Alert, Machine, MaintenanceHistory, SensorReading
 from .pagination import OptionalPageNumberPagination
+from .permissions import AdminOrReadOnly, WriteAuthOrReadOnly
 from .serializers import (
     AlertSerializer,
     MachineSerializer,
@@ -75,6 +78,13 @@ class MachineViewSet(viewsets.ModelViewSet):
     queryset = Machine.objects.all()
     serializer_class = MachineSerializer
     pagination_class = OptionalPageNumberPagination
+
+    def get_permissions(self):
+        # Deleting a machine is an administrative action protected by staff permission
+        # when authentication enforcement is active.
+        if self.action == "destroy":
+            return [AdminOrReadOnly()]
+        return [WriteAuthOrReadOnly()]
 
     ALLOWED_ORDERING = {
         "id",
@@ -273,6 +283,8 @@ class PredictView(APIView):
                            specified Machine's `failure_probability` and `status`.
     """
 
+    permission_classes = [permissions.AllowAny]
+
     def get(self, request):
         try:
             info = get_model_info()
@@ -291,7 +303,23 @@ class PredictView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        update_machine_raw = data.get("update_machine", True)
+        if not isinstance(update_machine_raw, bool):
+            return Response(
+                {"update_machine": "'update_machine' must be a boolean."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         raw_machine_id = data.get("machine_id", data.get("machine"))
+        will_mutate_machine = (
+            raw_machine_id is not None and raw_machine_id != "" and update_machine_raw
+        )
+        if will_mutate_machine and not WriteAuthOrReadOnly().has_permission(request, self):
+            return Response(
+                {"detail": "Authentication credentials were not provided."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
         machine = None
         if raw_machine_id is not None and raw_machine_id != "":
             if isinstance(raw_machine_id, bool):
@@ -312,13 +340,6 @@ class PredictView(APIView):
                     {"detail": f"Machine with id={machine_id} was not found."},
                     status=status.HTTP_404_NOT_FOUND,
                 )
-
-        update_machine_raw = data.get("update_machine", True)
-        if not isinstance(update_machine_raw, bool):
-            return Response(
-                {"update_machine": "'update_machine' must be a boolean."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
 
         feature_payload = {}
         if machine is not None:
@@ -366,3 +387,79 @@ class PredictView(APIView):
             **result,
         }
         return Response(response_payload, status=status.HTTP_200_OK)
+
+
+class AuthLoginView(APIView):
+    """Exchange Django username & password for a DRF API token."""
+
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        username = str(request.data.get("username", "")).strip()
+        password = str(request.data.get("password", ""))
+        if not username or not password:
+            return Response(
+                {"detail": "Both username and password are required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        user = authenticate(request, username=username, password=password)
+        if user is None or not user.is_active:
+            return Response(
+                {"detail": "Invalid username or password."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        token, _ = Token.objects.get_or_create(user=user)
+        return Response(
+            {
+                "token": token.key,
+                "user": {
+                    "id": user.id,
+                    "username": user.username,
+                    "email": user.email,
+                    "is_staff": user.is_staff,
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class AuthLogoutView(APIView):
+    """Revoke the caller's active DRF API token."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        Token.objects.filter(user=request.user).delete()
+        return Response({"detail": "Signed out."}, status=status.HTTP_200_OK)
+
+
+class AuthStatusView(APIView):
+    """Return current authentication state and API write-protection setting."""
+
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        from django.conf import settings
+
+        is_auth = bool(request.user and request.user.is_authenticated)
+        return Response(
+            {
+                "authenticated": is_auth,
+                "auth_required_for_writes": bool(
+                    getattr(settings, "API_REQUIRE_AUTH_FOR_WRITES", False)
+                ),
+                "user": (
+                    {
+                        "id": request.user.id,
+                        "username": request.user.username,
+                        "email": request.user.email,
+                        "is_staff": request.user.is_staff,
+                    }
+                    if is_auth
+                    else None
+                ),
+            },
+            status=status.HTTP_200_OK,
+        )

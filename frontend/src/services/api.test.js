@@ -1,8 +1,35 @@
-import { API_BASE_URL, ApiError, api, unwrapList } from "./api";
+import {
+  API_BASE_URL,
+  ApiError,
+  api,
+  setStoredAuthToken,
+  unwrapList,
+} from "./api";
 
 describe("api service", () => {
   afterEach(() => {
+    setStoredAuthToken("");
     vi.restoreAllMocks();
+  });
+
+  it("attaches Authorization header when a DRF token is stored", async () => {
+    setStoredAuthToken("abc123token");
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: { get: () => "application/json" },
+      json: async () => [],
+    });
+
+    await api.getMachines();
+    expect(fetchSpy).toHaveBeenCalledWith(
+      `${API_BASE_URL}/api/machines/`,
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Token abc123token",
+        }),
+      })
+    );
   });
 
   it("unwrapList supports plain arrays and paginated DRF responses", () => {

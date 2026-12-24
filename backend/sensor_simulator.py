@@ -20,6 +20,7 @@ Stop at any time with Ctrl+C.
 import argparse
 from dataclasses import dataclass
 import json
+import os
 import random
 import signal
 import sys
@@ -151,13 +152,26 @@ def _unwrap_list(payload):
 class ApiClient:
     """Minimal stdlib HTTP client for talking to the Predict-X Django API."""
 
-    def __init__(self, base_url=DEFAULT_API_URL, timeout=10.0):
+    def __init__(self, base_url=DEFAULT_API_URL, timeout=10.0, token=None):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.token = token
+
+    def _headers(self, content_type=False):
+        headers = {}
+        if content_type:
+            headers["Content-Type"] = "application/json"
+        if self.token:
+            headers["Authorization"] = f"Token {self.token}"
+        return headers
 
     def get_machines(self):
         url = f"{self.base_url}/api/machines/"
-        request = urllib.request.Request(url, method="GET")
+        request = urllib.request.Request(
+            url,
+            headers=self._headers(),
+            method="GET",
+        )
         with urllib.request.urlopen(request, timeout=self.timeout) as response:
             return _unwrap_list(json.loads(response.read().decode("utf-8")))
 
@@ -167,7 +181,7 @@ class ApiClient:
         request = urllib.request.Request(
             url,
             data=data,
-            headers={"Content-Type": "application/json"},
+            headers=self._headers(content_type=True),
             method="POST",
         )
         with urllib.request.urlopen(request, timeout=self.timeout) as response:
@@ -185,8 +199,9 @@ class SensorSimulator:
         max_readings=DEFAULT_MAX_READINGS,
         dry_run=False,
         seed=None,
+        token=None,
     ):
-        self.api_client = api_client or ApiClient(base_url=api_url)
+        self.api_client = api_client or ApiClient(base_url=api_url, token=token)
         self.interval = max(float(interval), 0.1)
         self.mode = mode
         self.machine_ids = set(machine_ids) if machine_ids else None
@@ -362,6 +377,11 @@ def parse_args(argv=None):
         default=None,
         help="Optional random seed for reproducible simulation runs",
     )
+    parser.add_argument(
+        "--token",
+        default=os.environ.get("PREDICTX_API_TOKEN"),
+        help="Optional DRF API token (or set PREDICTX_API_TOKEN env var) when write auth is enabled",
+    )
     return parser.parse_args(argv)
 
 
@@ -390,6 +410,7 @@ def main(argv=None):
         max_readings=args.max_readings,
         dry_run=args.dry_run,
         seed=args.seed,
+        token=args.token,
     )
 
     def _handle_signal(_signum, _frame):

@@ -967,3 +967,146 @@ class SensorSimulatorIntegrationTests(APITestCase):
         summary = sim.run(cycles=5)
         self.assertEqual(summary["readings_sent"], 3)
         self.assertEqual(summary["errors"], 0)
+
+
+class AuthAndPermissionsTests(APITestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+
+        User = get_user_model()
+        self.operator = User.objects.create_user(
+            username="operator",
+            password="StrongPassword123!",
+            is_staff=False,
+        )
+        self.admin = User.objects.create_user(
+            username="admin_user",
+            password="AdminPassword123!",
+            is_staff=True,
+        )
+        self.machine = Machine.objects.create(
+            name="Protected Press",
+            machine_type="Hydraulic Press",
+            location="Bay 1",
+            temperature=70.0,
+            pressure=40.0,
+            vibration=2.0,
+        )
+
+    def test_token_login_me_and_logout_flow(self):
+        # Unauthenticated status check
+        me_anon = self.client.get(reverse("auth-me"))
+        self.assertEqual(me_anon.status_code, status.HTTP_200_OK)
+        self.assertFalse(me_anon.data["authenticated"])
+
+        # Bad credentials return 401
+        bad_login = self.client.post(
+            reverse("auth-login"),
+            {"username": "operator", "password": "wrong"},
+            format="json",
+        )
+        self.assertEqual(bad_login.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # Valid login returns token
+        login = self.client.post(
+            reverse("auth-login"),
+            {"username": "operator", "password": "StrongPassword123!"},
+            format="json",
+        )
+        self.assertEqual(login.status_code, status.HTTP_200_OK)
+        token = login.data["token"]
+        self.assertTrue(len(token) > 10)
+
+        # Authenticated status check
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        me_auth = self.client.get(reverse("auth-me"))
+        self.assertTrue(me_auth.data["authenticated"])
+        self.assertEqual(me_auth.data["user"]["username"], "operator")
+
+        # Logout revokes token
+        logout = self.client.post(reverse("auth-logout"))
+        self.assertEqual(logout.status_code, status.HTTP_200_OK)
+        me_after = self.client.get(reverse("auth-me"))
+        self.assertEqual(me_after.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    @override_settings(API_REQUIRE_AUTH_FOR_WRITES=True)
+    def test_write_and_admin_endpoints_require_auth_when_enabled(self):
+        # Read-only GET stays accessible for monitoring dashboards
+        self.assertEqual(
+            self.client.get(reverse("machine-list")).status_code,
+            status.HTTP_200_OK,
+        )
+
+        # Anonymous write requests are blocked with 401
+        self.assertEqual(
+            self.client.post(
+                reverse("maintenancehistory-list"),
+                {
+                    "machine": self.machine.id,
+                    "maintenance": "Unauthorized task",
+                    "technician": "Anon",
+                    "status": "Pending",
+                    "date": "2026-12-24",
+                },
+                format="json",
+            ).status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("predict"),
+                {"machine_id": self.machine.id, "update_machine": True},
+                format="json",
+            ).status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+        # Dry-run prediction remains allowed without mutating DB
+        self.assertEqual(
+            self.client.post(
+                reverse("predict"),
+                {"machine_id": self.machine.id, "update_machine": False},
+                format="json",
+            ).status_code,
+            status.HTTP_200_OK,
+        )
+
+        # Non-staff operator can log maintenance but CANNOT delete a machine (403)
+        op_token = self.client.post(
+            reverse("auth-login"),
+            {"username": "operator", "password": "StrongPassword123!"},
+            format="json",
+        ).data["token"]
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {op_token}")
+
+        create_maint = self.client.post(
+            reverse("maintenancehistory-list"),
+            {
+                "machine": self.machine.id,
+                "maintenance": "Operator scheduled task",
+                "technician": "Operator",
+                "status": "Pending",
+                "date": "2026-12-24",
+            },
+            format="json",
+        )
+        self.assertEqual(create_maint.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            self.client.delete(
+                reverse("machine-detail", args=[self.machine.id])
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Staff admin CAN delete a machine
+        admin_token = self.client.post(
+            reverse("auth-login"),
+            {"username": "admin_user", "password": "AdminPassword123!"},
+            format="json",
+        ).data["token"]
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {admin_token}")
+        self.assertEqual(
+            self.client.delete(
+                reverse("machine-detail", args=[self.machine.id])
+            ).status_code,
+            status.HTTP_204_NO_CONTENT,
+        )

@@ -4,6 +4,28 @@ export const API_BASE_URL = (
   import.meta.env.VITE_API_URL || DEFAULT_API_BASE_URL
 ).replace(/\/+$/, "");
 
+export const AUTH_TOKEN_STORAGE_KEY = "predictx_auth_token";
+
+export function getStoredAuthToken() {
+  try {
+    return window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setStoredAuthToken(token) {
+  try {
+    if (token) {
+      window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
 export class ApiError extends Error {
   constructor(message, status, data = null) {
     super(message);
@@ -44,10 +66,12 @@ async function request(path, options = {}) {
   const { params, body, headers, ...rest } = options;
   const url = `${API_BASE_URL}${path}${buildQueryString(params)}`;
 
+  const token = getStoredAuthToken();
   const fetchOptions = {
     ...rest,
     headers: {
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Token ${token}` } : {}),
       ...headers,
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -128,4 +152,13 @@ export const api = {
   getModelInfo: () => request("/api/predict/"),
   predictFailure: (payload) =>
     request("/api/predict/", { method: "POST", body: payload }),
+
+  // Authentication
+  getAuthStatus: () => request("/api/auth/me/"),
+  login: (username, password) =>
+    request("/api/auth/login/", {
+      method: "POST",
+      body: { username, password },
+    }),
+  logout: () => request("/api/auth/logout/", { method: "POST" }),
 };

@@ -6,12 +6,18 @@ import {
   Bell,
   Factory,
   LayoutDashboard,
+  LogIn,
+  LogOut,
   Menu,
   Settings,
+  User,
   Wrench,
   X,
 } from "lucide-react";
 
+import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
+import LoginModal from "./LoginModal";
 import "./Sidebar.css";
 
 const NAV_ITEMS = [
@@ -25,6 +31,14 @@ const NAV_ITEMS = [
 
 function Sidebar() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const { user, authenticated, signOut } = useAuth();
+  const { addToast } = useToast();
+
+  const handleSignOut = async () => {
+    await signOut();
+    addToast("Signed out.", "info");
+  };
 
   return (
     <>
@@ -79,10 +93,37 @@ function Sidebar() {
         </nav>
 
         <div className="sidebar-footer">
-          <p>Predict-X v1.0</p>
+          {authenticated && user ? (
+            <div className="sidebar-auth-box">
+              <div className="sidebar-user">
+                <User size={15} />
+                <span>{user.username}</span>
+              </div>
+              <button
+                type="button"
+                className="sidebar-auth-btn"
+                onClick={handleSignOut}
+              >
+                <LogOut size={14} />
+                Sign Out
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="sidebar-auth-btn"
+              onClick={() => setLoginOpen(true)}
+            >
+              <LogIn size={14} />
+              Sign In
+            </button>
+          )}
+          <p style={{ marginTop: 12 }}>Predict-X v1.0</p>
           <span>Predictive Maintenance</span>
         </div>
       </aside>
+
+      <LoginModal open={loginOpen} onClose={() => setLoginOpen(false)} />
     </>
   );
 }

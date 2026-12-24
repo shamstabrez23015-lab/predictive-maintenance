@@ -3,6 +3,9 @@ from rest_framework.routers import DefaultRouter
 
 from .views import (
     AlertViewSet,
+    AuthLoginView,
+    AuthLogoutView,
+    AuthStatusView,
     MachineViewSet,
     MaintenanceHistoryViewSet,
     PredictView,
@@ -22,5 +25,8 @@ router.register(
 
 urlpatterns = [
     path("predict/", PredictView.as_view(), name="predict"),
+    path("auth/login/", AuthLoginView.as_view(), name="auth-login"),
+    path("auth/logout/", AuthLogoutView.as_view(), name="auth-logout"),
+    path("auth/me/", AuthStatusView.as_view(), name="auth-me"),
     *router.urls,
 ]
